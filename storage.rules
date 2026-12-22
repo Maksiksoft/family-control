@@ -1,0 +1,34 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+
+    match /devices/{deviceId}/screen/{fileName} {
+      allow read: if signedIn()
+        && firestore.get(/databases/(default)/documents/devices/$(deviceId)).data.parentUid == request.auth.uid;
+      allow write: if signedIn()
+        && firestore.get(/databases/(default)/documents/devices/$(deviceId)).data.childUid == request.auth.uid
+        && request.resource.size < 5 * 1024 * 1024;
+    }
+
+    match /devices/{deviceId}/camera/{fileName} {
+      allow read: if signedIn()
+        && firestore.get(/databases/(default)/documents/devices/$(deviceId)).data.parentUid == request.auth.uid;
+      allow write: if signedIn()
+        && firestore.get(/databases/(default)/documents/devices/$(deviceId)).data.childUid == request.auth.uid
+        && request.resource.size < 10 * 1024 * 1024;
+    }
+
+    match /devices/{deviceId}/microphone/{fileName} {
+      allow read: if signedIn()
+        && firestore.get(/databases/(default)/documents/devices/$(deviceId)).data.parentUid == request.auth.uid;
+      allow write: if signedIn()
+        && firestore.get(/databases/(default)/documents/devices/$(deviceId)).data.childUid == request.auth.uid
+        && request.resource.size < 20 * 1024 * 1024;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

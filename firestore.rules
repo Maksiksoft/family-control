@@ -1,0 +1,113 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isDeviceChild(deviceId) {
+      return signedIn()
+        && get(/databases/$(database)/documents/devices/$(deviceId)).data.childUid == request.auth.uid;
+    }
+    function isDeviceParent(deviceId) {
+      return signedIn()
+        && get(/databases/$(database)/documents/devices/$(deviceId)).data.parentUid == request.auth.uid;
+    }
+
+    match /pairingRequests/{deviceId} {
+      allow create: if signedIn()
+        && request.resource.data.childUid == request.auth.uid
+        && request.resource.data.status == 'waiting'
+        && request.resource.data.expiresAtMillis > request.time.toMillis();
+      allow read: if signedIn()
+        && (resource.data.childUid == request.auth.uid
+            || request.auth.token.firebase.sign_in_provider == 'password');
+      allow update: if signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && resource.data.pairingCode == request.resource.data.pairingCode
+        && resource.data.childUid != null
+        && request.resource.data.status == 'paired'
+        && request.resource.data.parentUid == request.auth.uid;
+    }
+
+    match /devices/{deviceId} {
+      allow read: if isDeviceChild(deviceId) || isDeviceParent(deviceId);
+      allow create: if signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.resource.data.parentUid == request.auth.uid
+        && request.resource.data.childUid != null;
+      allow update: if isDeviceParent(deviceId)
+        || (isDeviceChild(deviceId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['fcmToken', 'fcmUpdatedAtMillis', 'childUid']));
+      allow delete: if isDeviceParent(deviceId);
+
+      match /locations/{locationId} {
+        allow read: if isDeviceChild(deviceId) || isDeviceParent(deviceId);
+        allow create, update: if isDeviceChild(deviceId);
+      }
+      match /usage/{usageId} {
+        allow read: if isDeviceChild(deviceId) || isDeviceParent(deviceId);
+        allow create, update: if isDeviceChild(deviceId);
+      }
+      match /events/{eventId} {
+        allow read: if isDeviceParent(deviceId);
+        allow create, update: if isDeviceChild(deviceId);
+      }
+      match /geofences/{geofenceId} {
+        allow read: if isDeviceChild(deviceId);
+        allow write: if isDeviceParent(deviceId);
+      }
+      match /appPolicies/{packageName} {
+        allow read: if isDeviceChild(deviceId);
+        allow write: if isDeviceParent(deviceId);
+      }
+      match /schedules/{scheduleId} {
+        allow read: if isDeviceChild(deviceId);
+        allow write: if isDeviceParent(deviceId);
+      }
+      match /communications/{communicationId} {
+        allow read: if isDeviceParent(deviceId);
+        allow create, update: if isDeviceChild(deviceId);
+      }
+      match /settings/{settingId} {
+        allow read: if isDeviceChild(deviceId);
+        allow write: if isDeviceParent(deviceId);
+      }
+      match /dnsPolicies/{dnsPolicyId} {
+        allow read: if isDeviceChild(deviceId);
+        allow write: if isDeviceParent(deviceId);
+      }
+      match /dnsJournal/{dnsEventId} {
+        allow read: if isDeviceParent(deviceId);
+        allow create, update: if isDeviceChild(deviceId);
+      }
+      match /commands/{commandId} {
+        allow read: if isDeviceChild(deviceId) || isDeviceParent(deviceId);
+        allow create: if isDeviceParent(deviceId);
+        allow update: if isDeviceParent(deviceId)
+          || (isDeviceChild(deviceId)
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'acceptedAtMillis', 'completedAtMillis', 'result', 'details']));
+      }
+    }
+
+    match /parents/{parentUid}/children/{deviceId} {
+      allow read, write: if signedIn() && request.auth.uid == parentUid;
+    }
+    match /parents/{parentUid} {
+      allow read: if signedIn() && request.auth.uid == parentUid;
+      allow create: if signedIn()
+        && request.auth.uid == parentUid
+        && request.resource.data.keys().hasOnly(['fcmToken', 'fcmUpdatedAtMillis']);
+      allow update: if signedIn()
+        && request.auth.uid == parentUid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['fcmToken', 'fcmUpdatedAtMillis']);
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
